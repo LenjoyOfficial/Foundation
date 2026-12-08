@@ -16,6 +16,7 @@ import org.bukkit.scheduler.BukkitRunnable;
 import org.mineacademy.fo.Common;
 import org.mineacademy.fo.MinecraftVersion;
 import org.mineacademy.fo.MinecraftVersion.V;
+import org.mineacademy.fo.ReflectionUtil;
 import org.mineacademy.fo.Valid;
 import org.mineacademy.fo.collection.StrictList;
 import org.mineacademy.fo.plugin.SimplePlugin;
@@ -57,6 +58,7 @@ public class PacketScoreboard {
 
 	// 1.17 team packet
 	private static Class<?> TEAM_PARAMETERS;
+	private static Constructor<?> TEAM_PARAMETERS_CONSTRUCTOR;
 
 	private static Class<? extends Enum> TEAM_VISIBILITY_ENUM;
 	private static Object TEAM_VISIBILITY_ALWAYS;
@@ -88,9 +90,18 @@ public class PacketScoreboard {
 		final boolean atLeast1_17 = MinecraftVersion.atLeast(V.v1_17);
 		final boolean atLeast1_20 = MinecraftVersion.atLeast(V.v1_20);
 
-		OBJECTIVE_PACKET = getNMSClass("PacketPlayOutScoreboardObjective", "net.minecraft.network.protocol.game.PacketPlayOutScoreboardObjective");
-		DISPLAY_OBJECTIVE_PACKET = getNMSClass("PacketPlayOutScoreboardDisplayObjective", "net.minecraft.network.protocol.game.PacketPlayOutScoreboardDisplayObjective");
-		SCORE_PACKET = getNMSClass("PacketPlayOutScoreboardScore", "net.minecraft.network.protocol.game.PacketPlayOutScoreboardScore");
+		OBJECTIVE_PACKET = getNMSClass("PacketPlayOutScoreboardObjective",
+				"net.minecraft.network.protocol.game.PacketPlayOutScoreboardObjective",
+				"net.minecraft.network.protocol.game.ClientboundSetObjectivePacket"
+		);
+		DISPLAY_OBJECTIVE_PACKET = getNMSClass("PacketPlayOutScoreboardDisplayObjective",
+				"net.minecraft.network.protocol.game.PacketPlayOutScoreboardDisplayObjective",
+				"net.minecraft.network.protocol.game.ClientboundSetDisplayObjectivePacket"
+		);
+		SCORE_PACKET = getNMSClass("PacketPlayOutScoreboardScore",
+				"net.minecraft.network.protocol.game.PacketPlayOutScoreboardScore",
+				"net.minecraft.network.protocol.game.ClientboundSetScorePacket"
+		);
 
 		DISPLAY_SLOT_SIDEBAR = atLeast1_20 ? lookupEnumSilent(lookupClass("net.minecraft.world.scores.DisplaySlot").asSubclass(Enum.class), "SIDEBAR") : null;
 
@@ -110,22 +121,30 @@ public class PacketScoreboard {
 		} catch (ReflectionException ignored) {
 		}
 
-		TEAM_PACKET = getNMSClass("PacketPlayOutScoreboardTeam", "net.minecraft.network.protocol.game.PacketPlayOutScoreboardTeam");
+		TEAM_PACKET = getNMSClass("PacketPlayOutScoreboardTeam",
+				"net.minecraft.network.protocol.game.PacketPlayOutScoreboardTeam",
+				"net.minecraft.network.protocol.game.ClientboundSetPlayerTeamPacket"
+		);
 
 		if (atLeast1_17) {
-			TEAM_PARAMETERS = TEAM_PACKET.getDeclaredClasses()[0];
-
-			CHAT_FORMAT_ENUM = getNMSClass("EnumChatFormat", "net.minecraft.EnumChatFormat").asSubclass(Enum.class);
+			CHAT_FORMAT_ENUM = getNMSClass("EnumChatFormat", "net.minecraft.EnumChatFormat", "net.minecraft.ChatFormatting").asSubclass(Enum.class);
 			CHAT_FORMAT_RESET = lookupEnumSilent(CHAT_FORMAT_ENUM, "RESET");
 
 			TEAM_VISIBILITY_ENUM = getNMSClass("Visibility", "net.minecraft.world.scores.Team$Visibility").asSubclass(Enum.class);
 			TEAM_VISIBILITY_ALWAYS = lookupEnumSilent(TEAM_VISIBILITY_ENUM, "ALWAYS");
 			TEAM_COLLISION_ENUM = getNMSClass("CollisionRule", "net.minecraft.world.scores.Team$CollisionRule").asSubclass(Enum.class);
 			TEAM_COLLISION_ALWAYS = lookupEnumSilent(TEAM_COLLISION_ENUM, "ALWAYS");
+
+			TEAM_PARAMETERS = TEAM_PACKET.getDeclaredClasses()[0];
+			if (MinecraftVersion.atLeast(V.v26_2))
+				TEAM_PARAMETERS_CONSTRUCTOR = getConstructor(TEAM_PARAMETERS, CHAT_COMPONENT_CLASS, CHAT_COMPONENT_CLASS, CHAT_COMPONENT_CLASS, TEAM_VISIBILITY_ENUM, TEAM_COLLISION_ENUM,
+						Optional.class, byte.class);
 		}
 
 		RENDERTYPE_ENUM = getNMSClass("IScoreboardCriteria$EnumScoreboardHealthDisplay",
-				"net.minecraft.world.scores.criteria.IScoreboardCriteria$EnumScoreboardHealthDisplay").asSubclass(Enum.class);
+				"net.minecraft.world.scores.criteria.IScoreboardCriteria$EnumScoreboardHealthDisplay",
+				"net.minecraft.world.scores.criteria.ObjectiveCriteria$RenderType"
+		).asSubclass(Enum.class);
 		RENDERTYPE_INTEGER = lookupEnumSilent(RENDERTYPE_ENUM, "INTEGER");
 	}
 
@@ -564,9 +583,16 @@ public class PacketScoreboard {
 		 */
 		private void updateRow(final int index, final int mode) {
 			final Object packet = newInstance(TEAM_PACKET);
+			final int modeIndex =
+					MinecraftVersion.atLeast(V.v1_13) ?
+							MinecraftVersion.atLeast(V.v1_17) ?
+									MinecraftVersion.atLeast(V.v26_2) ? 5 :
+											7 :
+									0 :
+							1;
 
 			setDeclaredField(packet, String.class, 0, viewer.getName() + "-" + index);
-			setDeclaredField(packet, int.class, MinecraftVersion.atLeast(V.v1_13) ? MinecraftVersion.atLeast(V.v1_17) ? 7 : 0 : 1, mode);
+			setDeclaredField(packet, int.class, modeIndex, mode);
 
 			if (mode != 1) {
 				final String row = this.rows.get(index);
@@ -608,19 +634,29 @@ public class PacketScoreboard {
 
 				// Update the NMS team with the new prefix and suffix
 				if (MinecraftVersion.atLeast(V.v1_17)) {
-					final Object parameters = newInstance(TEAM_PARAMETERS);
+					final Object parameters;
 
-					setChatComponentField(parameters, 0, "");
-					setChatComponentField(parameters, 1, prefix);
-					setChatComponentField(parameters, 2, suffix);
-					setDeclaredField(parameters, CHAT_FORMAT_ENUM, 0, CHAT_FORMAT_RESET);
+					if (MinecraftVersion.atLeast(V.v26_2)) {
+						Object displayC = Remain.toIChatBaseComponent(Remain.toJson(""));
+						Object prefixC = Remain.toIChatBaseComponent(Remain.toJson(prefix));
+						Object suffixC = Remain.toIChatBaseComponent(Remain.toJson(suffix));
+						parameters = instantiate(TEAM_PARAMETERS_CONSTRUCTOR, displayC, prefixC, suffixC, TEAM_VISIBILITY_ALWAYS, TEAM_COLLISION_ALWAYS, Optional.empty(), (byte) 0);
 
-					if ((MinecraftVersion.equals(V.v1_21) && MinecraftVersion.getSubversion() >= 8) || MinecraftVersion.atLeast(V.v26_1)) {
-						setDeclaredField(parameters, TEAM_VISIBILITY_ENUM, 0, TEAM_VISIBILITY_ALWAYS);
-						setDeclaredField(parameters, TEAM_COLLISION_ENUM, 0, TEAM_COLLISION_ALWAYS);
 					} else {
-						setDeclaredField(parameters, String.class, 0, "always");
-						setDeclaredField(parameters, String.class, 1, "always");
+						parameters = newInstance(TEAM_PARAMETERS);
+
+						setChatComponentField(parameters, 0, "");
+						setChatComponentField(parameters, 1, prefix);
+						setChatComponentField(parameters, 2, suffix);
+						setDeclaredField(parameters, CHAT_FORMAT_ENUM, 0, CHAT_FORMAT_RESET);
+
+						if ((MinecraftVersion.equals(V.v1_21) && MinecraftVersion.getSubversion() >= 8) || MinecraftVersion.atLeast(V.v26_1)) {
+							setDeclaredField(parameters, TEAM_VISIBILITY_ENUM, 0, TEAM_VISIBILITY_ALWAYS);
+							setDeclaredField(parameters, TEAM_COLLISION_ENUM, 0, TEAM_COLLISION_ALWAYS);
+						} else {
+							setDeclaredField(parameters, String.class, 0, "always");
+							setDeclaredField(parameters, String.class, 1, "always");
+						}
 					}
 
 					setDeclaredField(packet, Optional.class, 0, Optional.of(parameters));
@@ -630,8 +666,12 @@ public class PacketScoreboard {
 					setChatComponentField(packet, 3, suffix);
 				}
 
-				if (mode == 0)
+				if (mode == 0 || MinecraftVersion.atLeast(V.v26_2))
 					setDeclaredField(packet, Collection.class, 0, Collections.singletonList(CHAT_COLORS[index]));
+
+			} else if (MinecraftVersion.atLeast(V.v26_2)) {
+				setDeclaredField(packet, Collection.class, 0, Collections.emptyList());
+				setDeclaredField(packet, Optional.class, 0, Optional.empty());
 			}
 
 			Remain.sendPacket(viewer, packet);

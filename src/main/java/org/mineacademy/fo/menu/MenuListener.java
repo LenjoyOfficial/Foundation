@@ -92,13 +92,13 @@ public final class MenuListener implements Listener {
 					try {
 						Button button = menu.getButton(slot);
 
-					if (button == null)
-						button = menu.getButton(slotItem);
+						if (button == null)
+							button = menu.getButton(slotItem);
 
-					if (button != null)
-						menu.onButtonClick(player, event.getSlot(), action, event.getClick(), button);
-					else
-						menu.onMenuClick(player, event.getSlot(), action, event.getClick(), cursor, slotItem, !allowed);
+						if (button != null)
+							menu.onButtonClick(player, event.getSlot(), action, event.getClick(), button);
+						else
+							menu.onMenuClick(player, event.getSlot(), action, event.getClick(), cursor, slotItem, !allowed);
 
 					} catch (final Throwable t) {
 						Common.tell(player, "&cOups! There was a problem with this menu! Please contact the administrator to review the console for details.");

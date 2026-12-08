@@ -81,7 +81,9 @@ public final class NmsEntity {
 	//
 	private Object createEntity(final Location location, final Class<?> entityClass) {
 		try {
-			return NmsAccessor.createEntity.invoke(this.bukkitWorld, location, entityClass);
+			return MinecraftVersion.atLeast(V.v1_20) ?
+					NmsAccessor.createEntity.invoke(this.bukkitWorld, location, entityClass, false) :
+					NmsAccessor.createEntity.invoke(this.bukkitWorld, location, entityClass);
 
 		} catch (final ReflectiveOperationException e) {
 			throw new FoException(e, "Error creating entity " + entityClass + " at " + location);
@@ -112,7 +114,7 @@ public final class NmsEntity {
 	 */
 	public Entity getBukkitEntity() {
 		try {
-			return (Entity) (MinecraftVersion.atLeast(V.v1_20) ? this.nmsEntity : NmsAccessor.getBukkitEntity.invoke(this.nmsEntity));
+			return (Entity) NmsAccessor.getBukkitEntity.invoke(this.nmsEntity);
 
 		} catch (final ReflectiveOperationException e) {
 			throw new FoException(e, "Error getting bukkit entity from " + this.nmsEntity);
@@ -171,7 +173,9 @@ final class NmsAccessor {
 
 			olderThan18 = MinecraftVersion.olderThan(V.v1_8);
 
-			createEntity = MinecraftVersion.newerThan(V.v1_7) ? ReflectionUtil.getMethod(ofcWorld, "createEntity", Location.class, Class.class) : null;
+			createEntity = MinecraftVersion.newerThan(V.v1_7) ? MinecraftVersion.atLeast(V.v1_20) ?
+					ReflectionUtil.getMethod(ofcWorld, "createEntity", Location.class, Class.class, boolean.class) :
+					ReflectionUtil.getMethod(ofcWorld, "createEntity", Location.class, Class.class) : null;
 			getBukkitEntity = nmsEntity.getMethod("getBukkitEntity");
 
 			if (MinecraftVersion.newerThan(V.v1_10)) {

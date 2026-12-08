@@ -17,9 +17,11 @@ import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 import org.bukkit.scheduler.BukkitTask;
 import org.mineacademy.fo.Common;
+import org.mineacademy.fo.EntityUtil;
 import org.mineacademy.fo.MinecraftVersion;
 import org.mineacademy.fo.ReflectionUtil;
 import org.mineacademy.fo.Valid;
+import org.mineacademy.fo.plugin.SimplePlugin;
 import org.mineacademy.fo.remain.CompMaterial;
 import org.mineacademy.fo.remain.CompParticle;
 import org.mineacademy.fo.remain.Remain;
@@ -38,7 +40,8 @@ public abstract class SimpleHologram {
 	static {
 		final Class<?> nmsEntity = ReflectionUtil.getNMSClass("EntityLiving", "net.minecraft.world.entity.Entity");
 		final Class<?> packetClass = ReflectionUtil.getNMSClass("PacketPlayOutSpawnEntityLiving",
-				"net.minecraft.network.protocol.game.PacketPlayOutSpawnEntity" + (MinecraftVersion.atLeast(MinecraftVersion.V.v1_19) ? "" : "Living"));
+				"net.minecraft.network.protocol.game.PacketPlayOutSpawnEntity" + (MinecraftVersion.atLeast(MinecraftVersion.V.v1_19) ? "" : "Living"),
+				"net.minecraft.network.protocol.game.ClientboundAddEntityPacket");
 		Constructor<?> packetConstructor;
 
 		try {
@@ -52,7 +55,9 @@ public abstract class SimpleHologram {
 
 		SPAWN_ENTITY_LIVING_PACKET = packetConstructor;
 		DESTROY_ENTITIES_PACKET = ReflectionUtil.getConstructor(
-				ReflectionUtil.getNMSClass("PacketPlayOutEntityDestroy", "net.minecraft.network.protocol.game.PacketPlayOutEntityDestroy"),
+				ReflectionUtil.getNMSClass("PacketPlayOutEntityDestroy",
+						"net.minecraft.network.protocol.game.PacketPlayOutEntityDestroy",
+						"net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket"),
 				int[].class);
 	}
 
@@ -338,10 +343,18 @@ public abstract class SimpleHologram {
 			return;
 
 		// Show the hidden entity too
-		Remain.sendPacket(player, ReflectionUtil.instantiate(SPAWN_ENTITY_LIVING_PACKET, Remain.getHandleEntity(entity)));
+		try {
+			player.showEntity(SimplePlugin.getInstance(), entity);
+		} catch (NoSuchMethodError e) {
+			Remain.sendPacket(player, ReflectionUtil.instantiate(SPAWN_ENTITY_LIVING_PACKET, Remain.getHandleEntity(entity)));
+		}
 
 		for (final ArmorStand stand : loreEntities)
-			Remain.sendPacket(player, ReflectionUtil.instantiate(SPAWN_ENTITY_LIVING_PACKET, Remain.getHandleEntity(stand)));
+			try {
+				player.showEntity(SimplePlugin.getInstance(), stand);
+			} catch (NoSuchMethodError e) {
+				Remain.sendPacket(player, ReflectionUtil.instantiate(SPAWN_ENTITY_LIVING_PACKET, Remain.getHandleEntity(stand)));
+			}
 
 		hiddenFromPlayers.remove(player.getUniqueId());
 	}
@@ -357,15 +370,22 @@ public abstract class SimpleHologram {
 		if (isHiddenFrom(player))
 			return;
 
-		final int[] ids = new int[loreEntities.size() + 1];
+		try {
+			player.hideEntity(SimplePlugin.getInstance(), entity);
+			for (final ArmorStand stand : loreEntities)
+				player.hideEntity(SimplePlugin.getInstance(), stand);
 
-		// Hide the entity too
-		ids[0] = entity.getEntityId();
+		} catch (NoSuchMethodError e) {
+			final int[] ids = new int[loreEntities.size() + 1];
 
-		for (int i = 0; i < loreEntities.size(); i++)
-			ids[i + 1] = loreEntities.get(i).getEntityId();
+			// Hide the entity too
+			ids[0] = entity.getEntityId();
 
-		Remain.sendPacket(player, ReflectionUtil.instantiate(DESTROY_ENTITIES_PACKET, ids));
+			for (int i = 0; i < loreEntities.size(); i++)
+				ids[i + 1] = loreEntities.get(i).getEntityId();
+
+			Remain.sendPacket(player, ReflectionUtil.instantiate(DESTROY_ENTITIES_PACKET, ids));
+		}
 
 		hiddenFromPlayers.add(player.getUniqueId());
 	}

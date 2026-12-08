@@ -83,7 +83,32 @@ public final class ReflectionUtil {
 	/**
 	 * The chat component class
 	 */
-	public static final Class<?> CHAT_COMPONENT_CLASS = getNMSClass("IChatBaseComponent", "net.minecraft.network.chat.IChatBaseComponent");
+	public static final Class<?> CHAT_COMPONENT_CLASS = getNMSClass("IChatBaseComponent", MinecraftVersion.atLeast(V.v26_1) ?
+			"net.minecraft.network.chat.Component" :
+			"net.minecraft.network.chat.IChatBaseComponent"
+	);
+
+	/**
+	 * Find a class automatically for older MC version (such as type EntityPlayer for oldName
+	 * and we automatically find the proper NMS import) or if MC 1.17+ is used then type
+	 * the full class path such as net.minecraft.server.level.EntityPlayer both for Spigot mapping and
+	 * Mojang mapping and we use that instead.
+	 *
+	 * @param oldName
+	 * @param fullName1_17
+	 * @param fullNameMojang
+	 * @return
+	 */
+	public static Class<?> getNMSClass(final String oldName, final String fullName1_17, @Nullable final String fullNameMojang) {
+		if (MinecraftVersion.atLeast(V.v1_17)) {
+			if (fullNameMojang != null && Remain.isUsingMojangMappings() && isClassAvailable(fullNameMojang))
+				return lookupClass(fullNameMojang);
+
+			return lookupClass(fullName1_17);
+		}
+
+		return getNMSClass(oldName);
+	}
 
 	/**
 	 * Find a class automatically for older MC version (such as type EntityPlayer for oldName
@@ -95,7 +120,7 @@ public final class ReflectionUtil {
 	 * @return
 	 */
 	public static Class<?> getNMSClass(final String oldName, final String fullName1_17) {
-		return MinecraftVersion.atLeast(V.v1_17) ? lookupClass(fullName1_17) : getNMSClass(oldName);
+		return getNMSClass(oldName, fullName1_17, fullName1_17);
 	}
 
 	/**

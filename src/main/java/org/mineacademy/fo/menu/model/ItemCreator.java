@@ -1007,7 +1007,7 @@ public final class ItemCreator implements ConfigSerializable {
 				if (!this.flags.contains(f))
 					this.flags.add(f);
 
-		if (this.hideTags || this.flags.contains(CompItemFlag.HIDE_ATTRIBUTES))
+		if (false && (this.hideTags || this.flags.contains(CompItemFlag.HIDE_ATTRIBUTES)))
 			try {
 				((ItemMeta) compiledMeta).setAttributeModifiers(MultimapBuilder.hashKeys().hashSetValues().build());
 
@@ -1144,7 +1144,7 @@ public final class ItemCreator implements ConfigSerializable {
 				enchantsMap.put(enchant.getName(), level);
 			}
 
-			map.put("Stored_Enchants", enchantsMap);
+			map.put("Stored_Enchantments", enchantsMap);
 		}
 
 		if (damage != -1 && !(MinecraftVersion.atLeast(V.v1_13) && !(meta instanceof Damageable)))
@@ -1554,8 +1554,8 @@ public final class ItemCreator implements ConfigSerializable {
 		}
 
 		// EnchantmentStorageMeta
-		if (map.containsKey("Stored_Enchants")) {
-			final SerializedMap storedEnchantments = map.getMap("Stored_Enchants");
+		if (map.containsKey("Stored_Enchantments")) {
+			final SerializedMap storedEnchantments = map.getMap("Stored_Enchantments");
 
 			for (final String enchantType : storedEnchantments.keySet()) {
 				final int level = storedEnchantments.getInteger(enchantType);
